@@ -30,6 +30,8 @@ slice_offset = -2
 lesion_map_folder = filepath_dict["lesion_map_folder"]
 lesion_maps, map_dimensions, map_affine, found_map_ids = lops.load_lesion_maps(list(included_samples), lesion_map_folder, slice_spacing, slice_offset)
 
+lesion_maps = (lesion_maps > 0).astype(float)
+
 lesion_overlap = lesion_maps.sum(axis=0) / len(found_map_ids)
 
 output_folder = os.path.dirname(data_filepath)

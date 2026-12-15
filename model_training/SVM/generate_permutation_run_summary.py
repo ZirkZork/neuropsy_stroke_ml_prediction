@@ -4,6 +4,7 @@
 import os
 import re
 import sys
+import pickle as pkl
 from tkinter.filedialog import askdirectory
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 from utility_functions import UI_windows as uiiai
@@ -11,7 +12,7 @@ from utility_functions import UI_windows as uiiai
 input_folder = askdirectory()
 
 split_list_file_re = re.compile(r"split_list_(?P<run_id>.*)\.csv")
-training_setup_file_re = re.compile(r"(?P<run_id>.*)_training_data_setup\.pkl")
+training_setup_file_re = re.compile(r".*training_data_setup.*\.pkl")
 
 setup_files = {}
 run_lists = {}
@@ -21,7 +22,9 @@ for path, subdirs, files in os.walk(input_folder):
         split_file_re_match = split_list_file_re.fullmatch(file_name)
         setup_file_re_match = training_setup_file_re.fullmatch(file_name)
         if setup_file_re_match is not None:
-            run_id = setup_file_re_match.group("run_id")
+            with open(os.path.join(path, file_name), "rb") as f:
+                setup_dict = pkl.load(f)
+            run_id = setup_dict["analysis_tag"]
             setup_files[run_id] = os.path.join(path, file_name)
         if split_file_re_match is not None:
             run_id = split_file_re_match.group("run_id")

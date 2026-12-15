@@ -8,6 +8,8 @@ import os
 import re
 import nibabel as nib
 
+from matplotlib import pyplot as plt
+
 def check_overlap(map_a:np.ndarray, map_b:np.ndarray):
     binary_map_a = abs(np.sign(map_a.astype(float)))
     binary_map_b = abs(np.sign(map_b.astype(float)))
@@ -117,7 +119,6 @@ def _read_voi_file (subject_id:str, data_folder:str):
                 
     return None, None
 
-
 def load_nifti (file_apth):
     nifti = nib.load(file_apth)
 
@@ -131,57 +132,48 @@ def save_as_nifti (voxel_matrix, affine, filepath):
     
     nib.save(nifti, filepath)
 
-def interpolate_lesion_map (lesion_map:np.ndarray, slice_gap:int = 5, slice_axis:int = 2, cutoff:float = 0.45):
+def interpolate_lesion_map (lesion_map:np.ndarray, slice_gap:int = 5, slice_axis:int = 2, max_gaussian_width = 3, cutoff:float = 0.45, debug:bool=False):
 
     kernel_size = slice_gap * 2 - 1
-    interpolation_kernel = np.zeros((kernel_size, kernel_size, kernel_size))
+    kernel_width = max_gaussian_width * 5
+    if kernel_width % 2 == 0:
+        kernel_width += 1
+    size_tuple = [kernel_width, kernel_width, kernel_width]
+    size_tuple[slice_axis] = kernel_size
+    interpolation_kernel = np.zeros(tuple(size_tuple))
 
     for i in range(kernel_size):
-        outer_slice_tuple = [slice(None), slice(None), slice(None)]
-        outer_slice_tuple[slice_axis] = i
-        outer_slice_tuple = tuple(outer_slice_tuple)
+ 
+        dist_from_center = abs(slice_gap - i - 1) / (slice_gap - 1)
+        gaussian_c = dist_from_center * max_gaussian_width
+        for j in range(kernel_width):
+            for k in range(kernel_width):
+                coordinate_tuple = [j, k]
+                coordinate_tuple.insert(slice_axis, i)
+                coordinate_tuple = tuple(coordinate_tuple)
 
-        dist_from_center = abs(slice_gap - i - 1)
-        for (j, k), x in np.ndenumerate(interpolation_kernel[outer_slice_tuple]):
-            inner_slice_tuple = [slice(None), slice(None), slice(None)]
-            indices=[ind if ind != slice_axis else None for ind in range(2)]
-            for l, axis in zip(indices, [j, k]):
-                inner_slice_tuple[l] = axis
-            inner_slice_tuple[slice_axis] = i
-            inner_slice_tuple = tuple(inner_slice_tuple)
+                point_dist_from_slice_center = np.linalg.norm(np.asarray([slice_gap - j - 1, slice_gap - k - 1]))
+                point_dist_from_slice_center = math.sqrt(((kernel_width - 1) / 2 - j) ** 2 + ((kernel_width - 1) / 2 - k) ** 2)
 
-            point_dist_from_center = np.linalg.norm(np.asarray([slice_gap - j - 1, slice_gap - k - 1]))
+                if dist_from_center == 0:
+                    if point_dist_from_slice_center == 0:
+                        interpolation_kernel[coordinate_tuple] = 1
+                    continue
 
-            interpolation_kernel[j, k, i] = float(point_dist_from_center <= dist_from_center)
+                gaussian_value = math.exp(- (point_dist_from_slice_center ** 2)/ (gaussian_c ** 2) / 2) / (gaussian_c * math.sqrt(2 * math.pi)) ** 2
 
-        interpolation_kernel[:, :, i] /= interpolation_kernel[:, :, i].sum()
-
+                interpolation_kernel[coordinate_tuple] = gaussian_value / 2
         if dist_from_center != 0:
-            interpolation_kernel[:, :, i] /= 2
-        
-    kernel_size = slice_gap * 2 - 1
-    liear_interpolation_kernel = np.zeros((kernel_size, kernel_size, kernel_size))
-
-    center = kernel_size // 2
-
-    slice_tuple = [center, center, center]
-    slice_tuple[slice_axis] = slice((kernel_size - slice_gap) // 2, (kernel_size + slice_gap) // 2)
-    slice_tuple = tuple(slice_tuple)
-    liear_interpolation_kernel[slice_tuple] = 1
-    
-    gaussian_c = 1
-
-    gaussian_kernel = np.zeros((kernel_size, kernel_size, kernel_size))
-    for index in np.ndindex(gaussian_kernel.shape):
-        ind_array = np.asarray(index)
-        ind_array -= center
-        dist = np.linalg.norm(ind_array)
-        value = math.exp(- dist ** 2 / (2 * gaussian_c ** 2))
-        gaussian_kernel[index] = value
-
+            interpolation_kernel[:,:,i] /= interpolation_kernel[:,:,i].sum() * 2
+        if debug:
+            print (f"center dist: {dist_from_center}, gaussian: {gaussian_c}, sum: {interpolation_kernel[:,:,i].sum()}")
+            plt.imshow(interpolation_kernel[:,:,i])
+            plt.axis('off')
+            plt.show()
     lesion_map_interpolated = scipy.signal.convolve(lesion_map, interpolation_kernel, mode="same")
     lesion_map_interpolated_threshholded = (lesion_map_interpolated >= cutoff).astype(float)
 
+    return lesion_map_interpolated
     return lesion_map_interpolated_threshholded
 
 
@@ -190,7 +182,6 @@ def transform_feature_space_to_brain (feature_space_map, feature_coordinates, di
     for i, coordinate in enumerate (feature_coordinates):
         brain_map[tuple(coordinate)] = feature_space_map[i]
     return brain_map
-
 
 def apply_affine (coordinates:np.ndarray, affine:np.ndarray):
 

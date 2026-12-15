@@ -14,7 +14,7 @@ request_cpus   = 1
 request_memory = 10G
 
 # Execution
-initial_dir    = /data/project/inm3_svm/server_scripts/cluster_python_scripts
+initial_dir    = /home/gmenon/cluster_python_scripts
 executable     = python_script_wrapper.sh
 
 arguments = $*

@@ -106,7 +106,7 @@ for var in variables:
         # calculate variables from two others
         else:
 
-            fill_in_values = combined_data_frame.loc[missing_rows].eval(formular)
+            fill_in_values = combined_data_frame.loc[missing_rows].eval(formular, engine='python')
 
             # if variable is a time intervall either convert to whole days or years
             if pd.api.types.is_timedelta64_dtype(fill_in_values):
@@ -248,6 +248,7 @@ if(do_lesion_volume_control):
     assert (np.all(np.isclose(np.linalg.norm(training_feature_vectors, axis=1), 1)))
 
 training_targets = np.asarray(combined_data_frame.query("lesion_mostly_in_mask == True")[prediction_target_variable])
+included_ids = np.asarray(combined_data_frame.query("lesion_mostly_in_mask == True")[subject_id_variable])
 
 training_setup = {
     "analysis_tag": analysis_tag,
@@ -257,6 +258,7 @@ training_setup = {
     "brain_affine": map_affine,
     "feature_coordinates": feature_coordinates,
     "targets": training_targets,
+    "subject_ids": included_ids,
     "prediction_type": prediction_type,
     "prediction_positive_category": prediction_positive_category,
     "parameters": settings["training_parameters"],

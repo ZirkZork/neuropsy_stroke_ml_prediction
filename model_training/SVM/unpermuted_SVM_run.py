@@ -106,8 +106,8 @@ predictions[:,:] = np.nan
 
 cycle_start_time = time.time()
 
-do_hypa_optimisation = True
-c_param = 0.01
+do_hypa_optimisation = False
+c_param = 0.001
 possible_c_params = [0.00001, 0.0001, 0.001, 0.01, 0.1, 1, 10, 100, 1000]
 param_grid = {"C": possible_c_params}
 
@@ -122,8 +122,8 @@ if(isCategoricalPrediction):
     pipeline_steps.append(imbus.RandomUnderSampler(random_state=random_generator.integers(0, 2**32 - 1)))
 
     estimator = svm.LinearSVC(max_iter=2000, fit_intercept= not no_intercept)
-    scorer = metrics.make_scorer(metrics.f1_score, pos_label=prediction_positive_category)
-    #scorer = metrics.get_scorer("accuracy")
+    #scorer = metrics.make_scorer(metrics.f1_score, pos_label=prediction_positive_category)
+    scorer = metrics.get_scorer("accuracy")
     
     estimator_name = "linearsvc"
 else:
