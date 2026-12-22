@@ -60,6 +60,9 @@ def load_lesion_maps(subject_ids, data_folder:str, slice_spacing:int = 5, slice_
 
     lesion_maps = np.asarray(found_lesion_maps)
 
+    if slice_spacing == map_affine[2, 2]:
+        return lesion_maps, map_dimensions, map_affine, found_subject_ids
+
     ## extract lesion information
     n_slices = math.ceil(map_dimensions[2] / slice_spacing)
     slice_dimensions = map_dimensions[:2] + (n_slices,)

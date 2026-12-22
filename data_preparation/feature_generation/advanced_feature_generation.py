@@ -2,7 +2,7 @@ import numpy as np
 import math
 import copy
 
-def generate_seed_points (seed_point_density, map_dimensions, jitter=0):
+def generate_seed_points (seed_point_density, map_dimensions, jitter=0, rng:np.random.default_rng = None):
 
     seed_points = []
     
@@ -15,19 +15,21 @@ def generate_seed_points (seed_point_density, map_dimensions, jitter=0):
                 coord = coord_offset + np.asarray([x,y,z]) * seed_point_distances
                 seed_points.append(coord)
 
-    jittered_seed_points = jitter_points(seed_points, seed_point_distances * jitter / 2)
+    jittered_seed_points = jitter_points(seed_points, seed_point_distances * jitter / 2, rng)
 
     return np.asarray(jittered_seed_points)
 
-def jitter_points(points, jitter):
+def jitter_points(points, jitter, rng:np.random.default_rng = None):
     jittered_points = copy.deepcopy(points)
     for point in jittered_points:
-        point += (np.random.random(3) * 2 - 1) * jitter
+        if rng == None:
+            rng = np.random.default_rng()
+        point += (rng.random(3) * 2 - 1) * jitter
     return jittered_points
 
 
 def get_closest_seedpoints (seed_points:np.ndarray, mask:np.ndarray):
-    closest_seed_points = -np.ones(mask.shape)
+    closest_seed_points = np.zeros(mask.shape)
     iterable = np.nditer(mask, flags=['multi_index'])
     for map_val in iterable:
         if map_val != 1:
@@ -36,7 +38,7 @@ def get_closest_seedpoints (seed_points:np.ndarray, mask:np.ndarray):
         coord = iterable.multi_index
 
         squared_seed_point_distances = np.sum(np.pow(seed_points - coord, 2), axis=1)
-        closest_seed_points[tuple(coord)] = np.argmin(squared_seed_point_distances)
+        closest_seed_points[tuple(coord)] = np.argmin(squared_seed_point_distances) + 1
 
     return closest_seed_points
 
@@ -45,7 +47,7 @@ def centroidal_parcel_generation(initial_seed_points:np.ndarray, mask:np.ndarray
     for i in range (max_iteratons):
         vornoi_map = get_closest_seedpoints (seed_points, mask)
         parcels = np.unique(vornoi_map)
-        parcels = parcels[parcels!=-1]
+        parcels = parcels[parcels!=0]
         parcel_sizes = np.asarray([(vornoi_map == parcel).sum() for parcel in parcels])
 
         size_distribution_ratio = parcel_sizes.std() / parcel_sizes.mean()
@@ -64,24 +66,24 @@ def centroidal_parcel_generation(initial_seed_points:np.ndarray, mask:np.ndarray
     return vornoi_map
 
 def remove_empty_parcels (parcels:np.ndarray):
-    trimmed_parcels = - np.ones(parcels.shape)
+    trimmed_parcels = np.zeros(parcels.shape)
     existing_parcels = np.unique(parcels)
-    existing_parcels = existing_parcels[existing_parcels >= 0]
+    existing_parcels = existing_parcels[existing_parcels > 0]
 
     for i, parcel in enumerate (existing_parcels):
         parcel_area = parcels == parcel
-        trimmed_parcels[parcel_area] = i
+        trimmed_parcels[parcel_area] = i + 1
 
     return trimmed_parcels
 
 
 def scramble_parcels (parcels:np.ndarray):
-    scrambled_parcels = - np.ones(parcels.shape)
+    scrambled_parcels = np.zeros(parcels.shape)
     existing_parcels = np.unique(parcels)
-    existing_parcels = existing_parcels[existing_parcels >= 0]
+    existing_parcels = existing_parcels[existing_parcels > 0]
     n_parcels = len(existing_parcels)
 
-    permutation = np.random.permutation(n_parcels)
+    permutation = np.random.permutation(n_parcels) + 1
 
     for i, parcel in enumerate (existing_parcels):
         parcel_area = parcels == parcel
@@ -91,33 +93,33 @@ def scramble_parcels (parcels:np.ndarray):
 
 
 def merge_small_parcels(parcels:np.ndarray, merge_threshold:float):
-    parcel_sizes = np.asarray([(parcels == i).sum() for i in np.unique(parcels) if i >= 0])
+    parcel_sizes = np.asarray([(parcels == i).sum() for i in np.unique(parcels) if i > 0])
     max_parcel_size = parcel_sizes.max()
     threshhold = math.floor(max_parcel_size * merge_threshold)
     parcels_to_merge = np.flatnonzero(parcel_sizes <= threshhold)
     parcels_not_to_merge = np.flatnonzero(parcel_sizes > threshhold)
 
-    n_parcels = int(parcels.max() + 1)
+    n_parcels = int(parcels.max())
     centers_of_mass = np.zeros((n_parcels, 3))
 
     print(f"removing {len(parcels_to_merge)} of {n_parcels} parcels that are smaller than {threshhold} voxels")
 
     for i in range(n_parcels):
-        coordinates = np.transpose(np.nonzero(parcels==i))
+        coordinates = np.transpose(np.nonzero(parcels==i+1))
         centers_of_mass [i] = coordinates.mean(axis=0)
 
-    closest_parcels = - np.ones(n_parcels)
+    closest_parcels = np.zeros(n_parcels)
     for i in parcels_to_merge:
         distance_vectors = centers_of_mass[parcels_not_to_merge] - centers_of_mass [i]
         distances = np.sqrt(np.pow(distance_vectors, 2).sum(axis=1))
         closest_parcels[i] = parcels_not_to_merge[np.argmin(distances)]
 
-    merged_parcels = - np.ones(parcels.shape)
+    merged_parcels = np.zeros(parcels.shape)
     for i, j in enumerate(closest_parcels):
         new_parcel=j
-        if j == -1:
-            new_parcel=i
-        merged_parcels[parcels == i] = new_parcel
+        if j == 0:
+            new_parcel=i+1
+        merged_parcels[parcels == i+1] = new_parcel
 
     return remove_empty_parcels(merged_parcels)
 
@@ -125,24 +127,53 @@ def merge_small_parcels(parcels:np.ndarray, merge_threshold:float):
 def get_seed_region_coverage(parcels, feature_map):
     assert(parcels.shape == feature_map.shape)
     
-    n_seed_regions = np.max(parcels) + 1
+    n_seed_regions = np.max(parcels)
     coverage = np.zeros(n_seed_regions)
 
     for i in range(n_seed_regions):
-        parcel_area = parcels == i
-        parcel_area_size = parcel_area.sum()
-
+        parcel_area = parcels == i + 1
         parcel_coverage = feature_map[parcel_area]
+        
         parcel_area_covered = (parcel_coverage > 0).sum()
+        parcel_area_size = parcel_area.sum()
 
         coverage[i] = parcel_area_covered/parcel_area_size
 
     return coverage
 
+def get_seed_region_coverage_w_bounding_box(parcels, feature_map):
+    assert(parcels.shape == feature_map.shape)
+
+    n_seed_regions = np.max(parcels)
+    coverage = np.zeros(n_seed_regions)
+
+    lesion_space = np.argwhere(feature_map)
+    bounding_box_x = slice(lesion_space[:,0].min(), lesion_space[:,0].max() + 1)
+    bounding_box_y = slice(lesion_space[:,1].min(), lesion_space[:,1].max() + 1)
+    bounding_box_z = slice(lesion_space[:,2].min(), lesion_space[:,2].max() + 1)
+
+    bounding_box = (bounding_box_x, bounding_box_y, bounding_box_z)
+
+    bounded_parcels = parcels[bounding_box]
+    bounded_feature_map = feature_map[bounding_box]
+
+    included_parcels = np.unique(bounded_parcels)
+
+    for i in included_parcels:
+        parcel_area = bounded_parcels == i
+        parcel_coverage = bounded_feature_map[parcel_area]
+
+        parcel_area_covered = (parcel_coverage > 0).sum()
+        parcel_area_size = (parcels == i).sum()
+
+        coverage[i - 1] = parcel_area_covered/parcel_area_size
+
+    return coverage
+
 def apply_parcel_values (values:np.ndarray, parcels:np.ndarray, included_parcels:np.ndarray|None = None):
-    if included_parcels == None:
+    if included_parcels is None:
         existing_parcels = np.unique(parcels)
-        included_parcels = existing_parcels[existing_parcels >= 0]
+        included_parcels = existing_parcels[existing_parcels > 0]
 
     assert len(included_parcels) == len(values)
 
